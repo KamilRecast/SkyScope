@@ -74,7 +74,10 @@ export function toForecast({ location, current, forecast, alerts }: ApiForecast)
 export function outlook(moments: Moment[], t: Strings): string {
   const wet = (moment: Moment) => moment.precipitation >= 50;
   const first = moments.find(wet);
-  if (!first) return t.dry;
+  if (!first) {
+    const likeliest = moments.reduce((best, moment) => (moment.precipitation > best.precipitation ? moment : best));
+    return likeliest.precipitation >= 15 ? t.maybe(likeliest.precipitation, likeliest.time) : t.dry;
+  }
   const kind = sceneFor(first.condition.code).kind;
   const snow = kind === "snow";
   if (first !== moments[0]) return t.wetFrom(snow, first.time, first.dayIndex > 0);
