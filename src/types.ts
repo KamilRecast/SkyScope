@@ -64,10 +64,13 @@ export interface ApiForecast {
   alerts?: { alert?: ApiAlert[] };
 }
 
-/** One stop on the 24-hour timeline. The first one is always "now". */
+/** One stop on the timeline. */
 export interface Moment {
-  label: string;
-  dayLabel: string;
+  isNow: boolean;
+  /** Index into Forecast.days. */
+  dayIndex: number;
+  /** Local time, "16:00". */
+  time: string;
   /** Minutes since local midnight, used to place the sun and pick sky colours. */
   minutes: number;
   temp: number;
@@ -87,7 +90,10 @@ export interface Moment {
 
 export interface Forecast {
   place: Place;
+  /** The next 24 hours, starting now. */
   moments: Moment[];
+  /** Each forecast day from midnight to 23:00. */
+  dayMoments: Moment[][];
   days: ApiDay[];
   alerts: ApiAlert[];
 }

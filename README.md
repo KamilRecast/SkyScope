@@ -4,6 +4,8 @@ A weather forecast where the page is the sky. Drag along the next 24 hours and t
 
 React and TypeScript, built with Vite. Forecasts come from [WeatherAPI.com](https://www.weatherapi.com/), map tiles from OpenStreetMap.
 
+The interface comes in Polish and English (`src/lib/i18n.ts`) and in °C or °F.
+
 ## Run it
 
 ```sh

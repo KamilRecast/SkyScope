@@ -1,11 +1,16 @@
 import { useMemo } from "react";
 import { sceneFor } from "../lib/conditions";
-import { degrees } from "../lib/forecast";
-import type { Moment } from "../types";
+import { conditionText, weekday } from "../lib/i18n";
+import { useSettings } from "../settings";
+import type { ApiDay, Moment } from "../types";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface Props {
   moments: Moment[];
+  days: ApiDay[];
+  /** null for the next 24 hours, otherwise the day on show. */
+  openDay: number | null;
+  onOpenDay: (dayIndex: number | null) => void;
   selected: number;
   onSelect: (index: number) => void;
 }
@@ -32,18 +37,25 @@ function curve(temps: number[]) {
   return { points, line };
 }
 
-export function Timeline({ moments, selected, onSelect }: Props) {
+export function Timeline({ moments, days, openDay, onOpenDay, selected, onSelect }: Props) {
+  const { lang, t, degrees } = useSettings();
   const { points, line } = useMemo(() => curve(moments.map((moment) => moment.temp)), [moments]);
   const point = points[selected];
   const moment = moments[selected];
 
   return (
-    <section className="timeline" aria-label="Next 24 hours">
+    <section className="timeline" aria-label={t.next24}>
+      <div className="timeline-days">
+        <button type="button" aria-pressed={openDay === null} onClick={() => onOpenDay(null)}>{t.tab24}</button>
+        {days.slice(1).map(({ date }, i) => (
+          <button key={date} type="button" aria-pressed={openDay === i + 1} onClick={() => onOpenDay(i + 1)}>{weekday(lang, date)}</button>
+        ))}
+      </div>
       <div className="timeline-track">
         <svg viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
           {moments.map((hour, i) => (
             <rect
-              key={hour.label}
+              key={hour.time}
               className="rain-bar"
               x={(i / moments.length) * 100 + 0.5}
               width={100 / moments.length - 1}
@@ -62,13 +74,13 @@ export function Timeline({ moments, selected, onSelect }: Props) {
           max={moments.length - 1}
           value={selected}
           onChange={(event) => onSelect(Number(event.target.value))}
-          aria-label="Hour of the forecast"
-          aria-valuetext={`${moment.label}, ${Math.round(moment.temp)} degrees, ${moment.condition.text}`}
+          aria-label={t.hour}
+          aria-valuetext={`${moment.isNow ? t.now : moment.time}, ${degrees(moment.temp)}, ${conditionText(lang, moment.condition)}`}
         />
       </div>
       <ol className="hours">
         {moments.map((hour, i) => (
-          <li key={hour.label} className={i === selected ? "is-selected" : undefined}>
+          <li key={hour.time} className={i === selected ? "is-selected" : undefined}>
             <button type="button" tabIndex={-1} onClick={() => onSelect(i)}>
               <WeatherIcon
                 kind={sceneFor(hour.condition.code).kind}
@@ -76,14 +88,14 @@ export function Timeline({ moments, selected, onSelect }: Props) {
                 size={24}
               />
               <b>{degrees(hour.temp)}</b>
-              <span>{hour.label}</span>
+              <span>{hour.isNow ? t.now : hour.time}</span>
             </button>
           </li>
         ))}
       </ol>
       <p className="timeline-key">
-        <span className="key-temp">Temperature</span>
-        <span className="key-rain">Chance of rain or snow{moment.precipitation > 0 && `: ${moment.precipitation}%`}</span>
+        <span className="key-temp">{t.temperature}</span>
+        <span className="key-rain">{t.chance}: {moment.precipitation}%</span>
       </p>
     </section>
   );

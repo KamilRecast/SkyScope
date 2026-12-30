@@ -1,9 +1,6 @@
-import type { ApiDay, ApiForecast, Forecast, Moment } from "../types";
-
-/** 7.4 -> "7°", with a real minus sign below zero. */
-export const degrees = (celsius: number) => `${Math.round(celsius)}°`.replace("-", "\u2212");
-
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+import type { ApiDay, ApiForecast, ApiHour, Forecast, Moment } from "../types";
+import { sceneFor } from "./conditions";
+import type { Strings } from "./i18n";
 
 /** "2026-12-30 9:05" -> 545. Parsed by hand: Safari rejects this format in new Date(). */
 export function minutesOf(localtime: string): number {
@@ -23,15 +20,10 @@ export function formatMinutes(total: number): string {
   return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`;
 }
 
-export const formatClock = (clock: string): string => {
+export const formatClock = (clock: string, none: string): string => {
   const minutes = clockToMinutes(clock);
-  return minutes === null ? "None" : formatMinutes(minutes);
+  return minutes === null ? none : formatMinutes(minutes);
 };
-
-export function weekday(date: string): string {
-  const [year, month, day] = date.split("-").map(Number);
-  return WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-}
 
 function sunTimes(day: ApiDay) {
   return {
@@ -43,15 +35,14 @@ function sunTimes(day: ApiDay) {
 export function toForecast({ location, current, forecast, alerts }: ApiForecast): Forecast {
   const days = forecast.forecastday;
   const now = minutesOf(location.localtime);
-  const currentHour = Math.floor(now / 60);
-  const slots = days.flatMap((day, dayIndex) => day.hour.map((hour) => ({ day, dayIndex, hour })));
 
-  const moments = slots.slice(currentHour, currentHour + 24).map(({ day, dayIndex, hour }, index): Moment => {
-    const source = index === 0 ? current : hour;
-    const minutes = index === 0 ? now : minutesOf(hour.time);
+  const toMoment = (hour: ApiHour, dayIndex: number, isNow: boolean): Moment => {
+    const source = isNow ? current : hour;
+    const minutes = isNow ? now : minutesOf(hour.time);
     return {
-      label: index === 0 ? "Now" : formatMinutes(minutes),
-      dayLabel: dayIndex === 0 ? "Today" : "Tomorrow",
+      isNow,
+      dayIndex,
+      time: formatMinutes(minutes),
       minutes,
       temp: source.temp_c,
       feelsLike: source.feelslike_c,
@@ -64,10 +55,29 @@ export function toForecast({ location, current, forecast, alerts }: ApiForecast)
       visibility: source.vis_km,
       uv: source.uv,
       condition: source.condition,
-      ...sunTimes(day),
+      ...sunTimes(days[dayIndex]),
     };
-  });
+  };
+
+  const start = Math.floor(now / 60);
+  const moments = days
+    .flatMap((day, dayIndex) => day.hour.map((hour) => ({ hour, dayIndex })))
+    .slice(start, start + 24)
+    .map(({ hour, dayIndex }, i) => toMoment(hour, dayIndex, i === 0));
+  const dayMoments = days.map((day, dayIndex) => day.hour.map((hour) => toMoment(hour, dayIndex, false)));
 
   const { name, region, country, lat, lon } = location;
-  return { place: { name, region, country, lat, lon }, moments, days, alerts: alerts?.alert ?? [] };
+  return { place: { name, region, country, lat, lon }, moments, dayMoments, days, alerts: alerts?.alert ?? [] };
+}
+
+/** When the next rain or snow comes, in one sentence. */
+export function outlook(moments: Moment[], t: Strings): string {
+  const wet = (moment: Moment) => moment.precipitation >= 50;
+  const first = moments.find(wet);
+  if (!first) return t.dry;
+  const kind = sceneFor(first.condition.code).kind;
+  const snow = kind === "snow";
+  if (first !== moments[0]) return t.wetFrom(snow, first.time, first.dayIndex > 0);
+  const end = moments.find((moment) => !wet(moment));
+  return end ? t.wetNow(snow, end.time) : t.wetAllDay(snow);
 }

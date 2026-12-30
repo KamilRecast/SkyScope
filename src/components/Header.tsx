@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { searchPlaces } from "../api";
+import { ApiError, searchPlaces } from "../api";
+import { cityIn, describePlace, searchTerm, type ErrorCode, type Lang } from "../lib/i18n";
+import { useSettings } from "../settings";
 import type { Place } from "../types";
+import { Logo } from "./Logo";
 
 interface Props {
   saved: Place[];
@@ -9,13 +12,13 @@ interface Props {
   onLocate: () => void;
 }
 
-const describe = (place: Place) => [place.region, place.country].filter(Boolean).join(", ");
 const keyOf = (place: Place) => `${place.lat},${place.lon}`;
 
 export function Header({ saved, onPick, onRemove, onLocate }: Props) {
+  const { lang, setLang, t } = useSettings();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[] | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorCode | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -28,15 +31,15 @@ export function Header({ saved, onPick, onRemove, onLocate }: Props) {
 
   useEffect(() => {
     setResults(null);
-    setError("");
+    setError(null);
     setActive(0);
     if (!searching) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      searchPlaces(term, controller.signal)
+      searchPlaces(searchTerm(term), controller.signal)
         .then(setResults)
-        .catch((reason: Error) => {
-          if (!controller.signal.aborted) setError(reason.message);
+        .catch((reason: unknown) => {
+          if (!controller.signal.aborted) setError(reason instanceof ApiError ? reason.code : "service");
         });
     }, 250);
     return () => {
@@ -75,26 +78,21 @@ export function Header({ saved, onPick, onRemove, onLocate }: Props) {
   };
 
   let message = "";
-  if (error) message = error;
-  else if (searching && results === null) message = "Searching…";
-  else if (searching && options.length === 0) message = `No places match "${term}". Check the spelling or try a bigger town nearby.`;
-  else if (!searching && saved.length === 0) message = "Type a town to search. Places you save will show up here.";
+  if (error) message = t.errors[error];
+  else if (searching && results === null) message = t.searching;
+  else if (searching && options.length === 0) message = t.noMatch(term);
+  else if (!searching && saved.length === 0) message = t.noSaved;
 
   return (
     <header className="header">
-      <a className="logo" href="/" aria-label="SkyScope">
-        <svg width="38" height="28" viewBox="0 0 38 28" fill="none" stroke="#77d4fc" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 26h20a7 7 0 0 0 2-13.7A8 8 0 0 0 23.5 8 8.5 8.5 0 0 0 9 11.5 7.3 7.3 0 0 0 9 26Z" />
-        </svg>
-        <span>SkyScope</span>
-      </a>
+      <Logo />
       <div className="search" ref={root}>
         <input
           ref={input}
           type="search"
           role="combobox"
-          placeholder="Search for a town"
-          aria-label="Search for a town"
+          placeholder={t.search}
+          aria-label={t.search}
           aria-expanded={open}
           aria-controls={listId}
           aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
@@ -107,7 +105,7 @@ export function Header({ saved, onPick, onRemove, onLocate }: Props) {
           }}
           onKeyDown={onKeyDown}
         />
-        <button type="button" className="locate" onClick={onLocate} aria-label="Use my location" title="Use my location">
+        <button type="button" className="locate" onClick={onLocate} aria-label={t.locate} title={t.locate}>
           <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="6" />
             <circle cx="11" cy="11" r="1.8" fill="currentColor" stroke="none" />
@@ -116,18 +114,18 @@ export function Header({ saved, onPick, onRemove, onLocate }: Props) {
         </button>
         {open && (
           <div className="results">
-            {!searching && saved.length > 0 && <p className="results-title">Saved places</p>}
+            {!searching && saved.length > 0 && <p className="results-title">{t.savedPlaces}</p>}
             {message && <p className="results-message" role="status">{message}</p>}
-            <ul id={listId} role="listbox" aria-label={searching ? "Search results" : "Saved places"}>
+            <ul id={listId} role="listbox" aria-label={searching ? t.results : t.savedPlaces}>
               {options.map((place, i) => (
                 <li key={keyOf(place)} role="option" id={`${listId}-${i}`} aria-selected={i === active}>
                   <button type="button" className="result" tabIndex={-1} onClick={() => pick(place)}>
-                    <b>{place.name}</b>
-                    <span>{describe(place)}</span>
+                    <b>{cityIn(lang, place)}</b>
+                    <span>{describePlace(lang, place)}</span>
                   </button>
                   {!searching && (
-                    <button type="button" className="remove" onClick={() => onRemove(place)} aria-label={`Remove ${place.name} from saved places`}>
-                      Remove
+                    <button type="button" className="remove" onClick={() => onRemove(place)} aria-label={t.removePlace(cityIn(lang, place))}>
+                      {t.remove}
                     </button>
                   )}
                 </li>
@@ -136,6 +134,10 @@ export function Header({ saved, onPick, onRemove, onLocate }: Props) {
           </div>
         )}
       </div>
+      <select className="language" aria-label={t.language} value={lang} onChange={(event) => setLang(event.target.value as Lang)}>
+        <option value="pl">PL</option>
+        <option value="en">EN</option>
+      </select>
     </header>
   );
 }

@@ -1,20 +1,17 @@
 import { formatClock } from "../lib/forecast";
+import { useSettings } from "../settings";
 import type { ApiDay, Moment } from "../types";
 
-function uvLabel(uv: number) {
-  if (uv < 3) return "low";
-  if (uv < 6) return "moderate";
-  if (uv < 8) return "high";
-  return "very high";
-}
+const uvLevel = (uv: number) => (uv < 3 ? 0 : uv < 6 ? 1 : uv < 8 ? 2 : 3);
 
 export function Details({ moment, day }: { moment: Moment; day: ApiDay }) {
+  const { t } = useSettings();
   const { astro } = day;
   return (
     <section className="details">
       <div className="wind">
-        <h2>Wind</h2>
-        <svg viewBox="0 0 120 120" role="img" aria-label={`Wind from ${moment.windDir}, ${Math.round(moment.windKph)} kilometres per hour`}>
+        <h2>{t.wind}</h2>
+        <svg viewBox="0 0 120 120" role="img" aria-label={`${t.wind}: ${Math.round(moment.windKph)} ${t.windFrom(moment.windDir)}`}>
           <circle cx="60" cy="60" r="50" className="dial" />
           {["N", "E", "S", "W"].map((side, i) => (
             <text key={side} x={60 + [0, 38, 0, -38][i]} y={64 + [-38, 0, 38, 0][i]}>{side}</text>
@@ -24,20 +21,20 @@ export function Details({ moment, day }: { moment: Moment; day: ApiDay }) {
           </g>
         </svg>
         <p>
-          <b>{Math.round(moment.windKph)}</b> km/h from {moment.windDir}
+          <b>{Math.round(moment.windKph)}</b> {t.windFrom(moment.windDir)}
         </p>
       </div>
       <dl>
-        <div><dt>Humidity</dt><dd>{moment.humidity}%</dd></div>
-        <div><dt>Pressure</dt><dd>{Math.round(moment.pressure)} hPa</dd></div>
-        <div><dt>Visibility</dt><dd>{moment.visibility} km</dd></div>
-        <div><dt>UV index</dt><dd>{Math.round(moment.uv)}, {uvLabel(moment.uv)}</dd></div>
+        <div><dt>{t.humidity}</dt><dd>{moment.humidity}%</dd></div>
+        <div><dt>{t.pressure}</dt><dd>{Math.round(moment.pressure)} hPa</dd></div>
+        <div><dt>{t.visibility}</dt><dd>{moment.visibility} km</dd></div>
+        <div><dt>{t.uv}</dt><dd>{Math.round(moment.uv)}, {t.uvLevels[uvLevel(moment.uv)]}</dd></div>
       </dl>
       <dl>
-        <div><dt>Sunrise</dt><dd>{formatClock(astro.sunrise)}</dd></div>
-        <div><dt>Sunset</dt><dd>{formatClock(astro.sunset)}</dd></div>
-        <div><dt>Moonrise</dt><dd>{formatClock(astro.moonrise)}</dd></div>
-        <div><dt>Moonset</dt><dd>{formatClock(astro.moonset)}</dd></div>
+        <div><dt>{t.sunrise}</dt><dd>{formatClock(astro.sunrise, t.none)}</dd></div>
+        <div><dt>{t.sunset}</dt><dd>{formatClock(astro.sunset, t.none)}</dd></div>
+        <div><dt>{t.moonrise}</dt><dd>{formatClock(astro.moonrise, t.none)}</dd></div>
+        <div><dt>{t.moonset}</dt><dd>{formatClock(astro.moonset, t.none)}</dd></div>
       </dl>
     </section>
   );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { fetchForecast } from "./api";
+import { ApiError, fetchForecast } from "./api";
 import { AlertDialog } from "./components/AlertDialog";
 import { Days } from "./components/Days";
 import { Details } from "./components/Details";
@@ -9,13 +9,18 @@ import { SkyScene } from "./components/SkyScene";
 import { TileMap } from "./components/TileMap";
 import { Timeline } from "./components/Timeline";
 import { sceneFor } from "./lib/conditions";
+import { cityIn, type ErrorCode } from "./lib/i18n";
 import { toForecast } from "./lib/forecast";
 import { skyAt } from "./lib/sky";
 import { loadLast, loadSaved, samePlace, storeLast, storeSaved } from "./lib/storage";
+import { useSettings } from "./settings";
 import type { Forecast, Place } from "./types";
 
 type Coords = Pick<Place, "lat" | "lon">;
 const LONDON: Coords = { lat: 51.509865, lon: -0.118092 };
+
+const NOON = 12;
+const STALE_AFTER = 10 * 60_000;
 
 const askForPosition = () =>
   new Promise<Coords>((resolve, reject) => {
@@ -28,29 +33,36 @@ const askForPosition = () =>
   });
 
 export function App() {
+  const { lang, t, degrees } = useSettings();
   const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [openDay, setOpenDay] = useState<number | null>(null);
   const [selected, setSelected] = useState(0);
   const [saved, setSaved] = useState(loadSaved);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<ErrorCode | null>(null);
   const [showAlerts, setShowAlerts] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const loadedAt = useRef(0);
   const wanted = useRef<Coords>(LONDON);
 
-  const load = useCallback(async (coords: Coords) => {
+  const load = useCallback(async (coords: Coords, refresh = false) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     wanted.current = coords;
     setLoading(true);
-    setNotice("");
+    setNotice(null);
     try {
       const next = toForecast(await fetchForecast(coords, controller.signal));
       setForecast(next);
-      setSelected(0);
+      loadedAt.current = Date.now();
+      if (!refresh) {
+        setOpenDay(null);
+        setSelected(0);
+      }
       storeLast(next.place);
     } catch (error) {
-      if (!controller.signal.aborted) setNotice((error as Error).message);
+      if (!controller.signal.aborted) setNotice(error instanceof ApiError ? error.code : "service");
     } finally {
       if (request.current === controller) setLoading(false);
     }
@@ -60,7 +72,7 @@ export function App() {
     try {
       await load(await askForPosition());
     } catch {
-      setNotice("Your browser didn't share a location. Allow it in the site settings, or search for a town.");
+      setNotice("location");
     }
   }, [load]);
 
@@ -76,54 +88,90 @@ export function App() {
     );
   }, [load]);
 
+  // Coming back to the tab after a while shows fresh weather, not this morning's.
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden && loadedAt.current > 0 && Date.now() - loadedAt.current > STALE_AFTER) void load(wanted.current, true);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(timer);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (forecast) document.title = `${degrees(forecast.moments[0].temp)} ${cityIn(lang, forecast.place)} | SkyScope`;
+  }, [forecast, lang, degrees]);
+
+  const openTimeline = (dayIndex: number | null) => {
+    setOpenDay(dayIndex);
+    setSelected(dayIndex === null ? 0 : NOON);
+  };
+
   const updateSaved = (places: Place[]) => {
     setSaved(places);
     storeSaved(places);
   };
   const removeSaved = (place: Place) => updateSaved(saved.filter((other) => !samePlace(other, place)));
 
-  const moment = forecast?.moments[selected];
+  const timeline = forecast && (openDay === null ? forecast.moments : forecast.dayMoments[openDay]);
+  const moment = timeline?.[selected];
   const scene = sceneFor(moment?.condition.code ?? 1000);
   const sky = moment && skyAt(moment, scene);
   const isSaved = forecast !== null && saved.some((place) => samePlace(place, forecast.place));
 
   return (
     <div className="app" style={sky?.vars as CSSProperties} aria-busy={loading}>
+      {loading && forecast && <div className="progress" />}
       <div className="stage">
         {sky && moment && <SkyScene sky={sky} scene={scene} windKph={moment.windKph} />}
         <Header saved={saved} onPick={load} onRemove={removeSaved} onLocate={locate} />
         <main>
           {notice && (
             <p className="notice" role="alert">
-              {notice}
-              <button type="button" onClick={() => void load(wanted.current)}>Try again</button>
+              {t.errors[notice]}
+              <button type="button" onClick={() => void load(wanted.current)}>{t.retry}</button>
             </p>
           )}
-          {forecast && moment ? (
+          {forecast && timeline && moment ? (
             <>
               <Hero
                 forecast={forecast}
                 moment={moment}
-                isNow={selected === 0}
                 saved={isSaved}
                 onToggleSaved={() => (isSaved ? removeSaved(forecast.place) : updateSaved([...saved, forecast.place]))}
                 onShowAlerts={() => setShowAlerts(true)}
-                onBackToNow={() => setSelected(0)}
+                onBackToNow={() => openTimeline(null)}
               />
-              <Timeline moments={forecast.moments} selected={selected} onSelect={setSelected} />
+              <Timeline
+                moments={timeline}
+                days={forecast.days}
+                openDay={openDay}
+                onOpenDay={openTimeline}
+                selected={selected}
+                onSelect={setSelected}
+              />
             </>
           ) : (
-            loading && <p className="loading" role="status">Looking up at the sky…</p>
+            loading && <p className="loading" role="status">{t.loading}</p>
           )}
         </main>
       </div>
       {forecast && moment && (
         <div className="ground">
-          <Days days={forecast.days} />
-          <Details moment={moment} day={forecast.days[moment.dayLabel === "Today" ? 0 : 1]} />
+          <Days
+            days={forecast.days}
+            onOpen={(dayIndex) => {
+              openTimeline(dayIndex === 0 ? null : dayIndex);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+          <Details moment={moment} day={forecast.days[moment.dayIndex]} />
           <TileMap key={`${forecast.place.lat},${forecast.place.lon}`} place={forecast.place} />
           <footer className="credit">
-            Weather data from <a href="https://www.weatherapi.com/">WeatherAPI.com</a>
+            {t.credit} <a href="https://www.weatherapi.com/">WeatherAPI.com</a>
           </footer>
         </div>
       )}

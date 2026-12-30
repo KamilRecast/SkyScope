@@ -32,5 +32,11 @@ export function loadSaved(): Place[] {
   return (stored as Place[]).filter((place) => typeof place?.lat === "number" && typeof place?.lon === "number").map(toPlace);
 }
 export const storeSaved = (places: Place[]) => write(SAVED, places);
+export function loadSetting<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
+  const value = read<T>(`skyscope:${name}`, fallback);
+  return allowed.includes(value) ? value : fallback;
+}
+export const storeSetting = (name: string, value: string) => write(`skyscope:${name}`, value);
+
 export const loadLast = () => read<Place | null>(LAST, null);
 export const storeLast = (place: Place) => write(LAST, toPlace(place));

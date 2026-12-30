@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { cityIn } from "../lib/i18n";
+import { useSettings } from "../settings";
 import type { Place } from "../types";
 
 const TILE = 256;
@@ -22,6 +24,7 @@ function project({ lat, lon }: Pick<Place, "lat" | "lon">, zoom: number): Point 
 
 /** A small OpenStreetMap view: drag to pan, buttons or arrow keys to move and zoom. */
 export function TileMap({ place }: { place: Place }) {
+  const { lang, t } = useSettings();
   const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<Point | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -75,14 +78,14 @@ export function TileMap({ place }: { place: Place }) {
 
   return (
     <section className="map-section">
-      <h2>Map</h2>
+      <h2>{t.map}</h2>
       <div className="map">
         <div
           ref={frame}
           className="map-frame"
           tabIndex={0}
           role="application"
-          aria-label={`Map around ${place.name}. Arrow keys move, plus and minus zoom.`}
+          aria-label={t.mapLabel(cityIn(lang, place))}
           onPointerDown={(event) => {
             drag.current = { x: event.clientX, y: event.clientY };
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -114,10 +117,10 @@ export function TileMap({ place }: { place: Place }) {
           <span className="pin" style={{ transform: `translate(${pin.x - left}px, ${pin.y - top}px)` }} />
         </div>
         <div className="map-buttons">
-          <button type="button" onClick={() => zoomBy(1)} disabled={zoom === MAX_ZOOM} aria-label="Zoom in">+</button>
-          <button type="button" onClick={() => zoomBy(-1)} disabled={zoom === MIN_ZOOM} aria-label="Zoom out">−</button>
+          <button type="button" onClick={() => zoomBy(1)} disabled={zoom === MAX_ZOOM} aria-label={t.zoomIn}>+</button>
+          <button type="button" onClick={() => zoomBy(-1)} disabled={zoom === MIN_ZOOM} aria-label={t.zoomOut}>−</button>
         </div>
-        <a className="map-credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+        <a className="map-credit" href="https://www.openstreetmap.org/copyright">{t.mapCredit}</a>
       </div>
     </section>
   );
