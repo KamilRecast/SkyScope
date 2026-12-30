@@ -66,8 +66,14 @@ export function App() {
 
   useEffect(() => {
     const last = loadLast();
-    if (last) void load(last);
-    else void askForPosition().catch(() => LONDON).then(load);
+    void load(last ?? LONDON);
+    if (last) return;
+    // The permission prompt can stay open for ever, so show London meanwhile and
+    // switch only if the visitor hasn't picked a place in the meantime.
+    askForPosition().then(
+      (coords) => wanted.current === LONDON && void load(coords),
+      () => undefined,
+    );
   }, [load]);
 
   const updateSaved = (places: Place[]) => {
